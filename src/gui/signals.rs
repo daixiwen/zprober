@@ -71,7 +71,7 @@ pub fn panel(ui: &mut egui::Ui, context: &crate::app::ZProberAppContext) {
                         Some(channel) => channel.to_string(),
                     };
                     context.execute_tcl(&format!(
-                        "change_probe {} {} {}",
+                        "change_probe {{{}}} {{{}}} {{{}}}",
                         context.selected_path, signal.name, channel_text
                     ));
                 }

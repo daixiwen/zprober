@@ -77,7 +77,12 @@ fn add_probes(
     context: &ZProberAppContext,
     colors: &super::colors::CodeColors,
 ) {
-    let current_path = format!("{}.{}", path, module.label);
+    let current_path = if path.is_empty() && module.label.is_empty() {
+        String::new()
+    } else {
+        format!("{}.{}", path, module.label)
+    };
+
     for probe in &module.probes {
         let previous_channel = probe.channel.clone();
         let mut channel = Some(previous_channel.clone());
@@ -107,7 +112,7 @@ fn add_probes(
                 Some(channel) => channel.to_string(),
             };
             context.execute_tcl(&format!(
-                "change_probe {} {} {}",
+                "change_probe {{{}}} {{{}}} {{{}}}",
                 current_path, probe.signal_name, channel_text
             ));
         }

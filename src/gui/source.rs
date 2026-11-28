@@ -442,10 +442,7 @@ impl SourceView {
                 .contents()
                 .get_line(line_number)
                 .map(|s| {
-                    let mut s = s.to_owned();
-                    // remove the end-of-line at the end
-                    s.pop();
-                    s
+                    s.trim_end_matches(['\n', '\r'])
                 })
                 .unwrap_or_default()
         );
@@ -663,7 +660,7 @@ pub fn panel(ui: &mut egui::Ui, context: &mut crate::app::ZProberAppContext) {
                 Some(channel) => channel.to_string(),
             };
             context.execute_tcl(&format!(
-                "change_probe {} {} {}",
+                "change_probe {{{}}} {{{}}} {{{}}}",
                 context.selected_path, signal_name, channel_text
             ));
         }

@@ -148,7 +148,7 @@ fn display_project_hierarchy(
             &entry.path,
             |ui| {
                 if ui.toggle_value(&mut selected, entry.to_string()).clicked() {
-                    context.execute_tcl(&format!("select_instance {}", entry.path));
+                    context.execute_tcl(&format!("select_instance {{{}}}", entry.path));
                 }
             },
             |ui| display_project_hierarchy(ui, &entry.children, context),
