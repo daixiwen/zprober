@@ -34,8 +34,12 @@ pub fn panel(ui: &mut egui::Ui, context: &crate::app::ZProberAppContext) {
             });
         })
         .body(|mut body| {
-            for signal in &context.signals {
-                let probe = context.probes.iter().find(|p| p.signal_name == signal.name);
+            for signal in &context.volatile.signals {
+                let probe = context
+                    .volatile
+                    .probes
+                    .iter()
+                    .find(|p| p.signal_name == signal.name);
 
                 let previous_channel = probe.map(|p| p.channel.clone());
                 let mut channel = previous_channel.clone();
@@ -72,7 +76,7 @@ pub fn panel(ui: &mut egui::Ui, context: &crate::app::ZProberAppContext) {
                     };
                     context.execute_tcl(&format!(
                         "change_probe {{{}}} {{{}}} {{{}}}",
-                        context.selected_path, signal.name, channel_text
+                        context.volatile.selected_path, signal.name, channel_text
                     ));
                 }
             }

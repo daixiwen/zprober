@@ -22,7 +22,7 @@ pub fn probe_channel_to_text(
 pub fn probe_menu_contents(
     current_probe_selection: &mut Option<ProbeChannel>,
     context: &crate::app::ZProberAppContext,
-) -> impl FnMut(&mut egui::Ui) -> () {
+) -> impl FnMut(&mut egui::Ui) {
     |ui| {
         let options = [
             None,
@@ -66,7 +66,13 @@ pub fn panel(ui: &mut egui::Ui, context: &crate::app::ZProberAppContext) {
             });
         })
         .body(|mut body| {
-            add_probes(&mut body, &context.project_probes, "", context, &colors);
+            add_probes(
+                &mut body,
+                &context.volatile.project_probes,
+                "",
+                context,
+                &colors,
+            );
         });
 }
 

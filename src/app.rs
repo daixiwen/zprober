@@ -44,53 +44,36 @@ pub struct ZProberAppContext {
     pub console: gui::console::ConsoleWindow,
 
     #[serde(skip)]
+    pub volatile: ZProberAppContextVolatile,
+}
+
+/// volatile part of the app context, the part that is not saved on disc between runs
+#[derive(Default)]
+pub struct ZProberAppContextVolatile {
     console_channel: ConsoleFifo,
-
-    #[serde(skip)]
     pub collector: egui_tracing::EventCollector,
-
-    #[serde(skip)]
     tcl: crate::tcl::interpreter::Interpreter,
 
-    #[serde(skip)]
     pub project_entries: Vec<crate::tcl::project::ProjectEntry>,
-
-    #[serde(skip)]
     pub project_probes: crate::probes::entity::Entity,
-
-    #[serde(skip)]
     pub selected_path: String,
-
-    #[serde(skip)]
     pub signals: Vec<crate::vhdl::hierarchy::Signal>,
-
-    #[serde(skip)]
     pub probes: Vec<crate::probes::Probe>,
-
-    #[serde(skip)]
     pub source: Option<vhdl_lang::Source>,
-
-    #[serde(skip)]
     pub source_view: Option<crate::gui::SourceView>,
-
-    #[serde(skip)]
     pub source_view_signal_popup_name: Option<String>,
-
-    #[serde(skip)]
     pub source_view_signal_popup_position: egui::Pos2,
-
-    #[serde(skip)]
     pub source_view_signal_probe: Option<crate::probes::ProbeChannel>,
 }
 
 impl ZProberAppContext {
     pub fn execute_tcl(&self, cmd: &str) {
-        self.console_channel.send(cmd);
-        self.tcl.execute(cmd);
+        self.volatile.console_channel.send(cmd);
+        self.volatile.tcl.execute(cmd);
     }
 
     pub fn execute_tcl_noprint(&self, cmd: &str) {
-        self.tcl.execute(cmd);
+        self.volatile.tcl.execute(cmd);
     }
 }
 
@@ -106,19 +89,7 @@ impl Default for ZProberAppContext {
         ZProberAppContext {
             settings: panes::Settings::new(),
             console,
-            console_channel: Default::default(),
-            collector: Default::default(),
-            tcl: Default::default(),
-            project_entries: Default::default(),
-            project_probes: Default::default(),
-            selected_path: Default::default(),
-            signals: Default::default(),
-            probes: Default::default(),
-            source: None,
-            source_view: None,
-            source_view_signal_popup_name: None,
-            source_view_signal_popup_position: Default::default(),
-            source_view_signal_probe: None,
+            volatile: Default::default(),
         }
     }
 }
@@ -145,10 +116,13 @@ impl ZProberApp {
 
         // enable the tracing subscriber to write all traces in the pane
         egui_tracing::tracing_subscriber::registry()
-            .with(app.context.collector.clone())
+            .with(app.context.volatile.collector.clone())
             .init();
 
-        app.context.tcl.update_egui_context(cc.egui_ctx.clone());
+        app.context
+            .volatile
+            .tcl
+            .update_egui_context(cc.egui_ctx.clone());
         app
     }
 }
@@ -162,13 +136,13 @@ impl eframe::App for ZProberApp {
     /// called on exit
     fn on_exit(&mut self) {
         // stop the TCL thread
-        self.context.tcl.quit();
+        self.context.volatile.tcl.quit();
     }
 
     /// draw the GUI
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // check messages from the TCL thread
-        while let Some(msg) = self.context.tcl.receive() {
+        while let Some(msg) = self.context.volatile.tcl.receive() {
             event!(Level::DEBUG, ?msg, "received message from TCL");
             match msg {
                 MsgFromTcl::Write(msg) => {
@@ -183,30 +157,30 @@ impl eframe::App for ZProberApp {
                     self.context.console.prompt();
                 }
                 MsgFromTcl::NewProjectHierarchy(project_probes, entries) => {
-                    self.context.project_probes = project_probes;
-                    self.context.project_entries = entries;
-                    self.context.selected_path = String::new();
+                    self.context.volatile.project_probes = project_probes;
+                    self.context.volatile.project_entries = entries;
+                    self.context.volatile.selected_path = String::new();
                 }
                 MsgFromTcl::ResetGuiLayout => {
                     self.tiles_tree = crate::gui::panes::create_panes();
                 }
                 MsgFromTcl::SelectInstance(new_path, signals, probes, source, source_view) => {
-                    self.context.selected_path = new_path;
-                    self.context.signals = signals;
-                    self.context.probes = probes;
-                    self.context.source = Some(source);
-                    self.context.source_view = Some(source_view);
+                    self.context.volatile.selected_path = new_path;
+                    self.context.volatile.signals = signals;
+                    self.context.volatile.probes = probes;
+                    self.context.volatile.source = Some(source);
+                    self.context.volatile.source_view = Some(source_view);
                 }
                 MsgFromTcl::UpdateProbes(project_probes, probes_path, probes) => {
-                    if probes_path == self.context.selected_path {
+                    if probes_path == self.context.volatile.selected_path {
                         tracing::event!(tracing::Level::DEBUG, probes_path, "updating probes");
-                        self.context.project_probes = project_probes;
-                        self.context.probes = probes;
+                        self.context.volatile.project_probes = project_probes;
+                        self.context.volatile.probes = probes;
                     } else {
                         tracing::event!(
                             tracing::Level::DEBUG,
                             probes_path,
-                            current_path = self.context.selected_path,
+                            current_path = self.context.volatile.selected_path,
                             "ignoring probe update message"
                         );
                     }
@@ -221,7 +195,7 @@ impl eframe::App for ZProberApp {
         });
 
         // if one of more TCL commands were executed from the GUI, write them in the console
-        if let Some(cmd) = self.context.console_channel.receive() {
+        if let Some(cmd) = self.context.volatile.console_channel.receive() {
             self.context.console.write_nonl(&cmd);
         }
     }

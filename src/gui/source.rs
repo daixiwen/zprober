@@ -441,9 +441,7 @@ impl SourceView {
             text = source
                 .contents()
                 .get_line(line_number)
-                .map(|s| {
-                    s.trim_end_matches(['\n', '\r'])
-                })
+                .map(|s| { s.trim_end_matches(['\n', '\r']) })
                 .unwrap_or_default()
         );
         let line_length = line.len();
@@ -564,15 +562,17 @@ pub fn panel(ui: &mut egui::Ui, context: &mut crate::app::ZProberAppContext) {
             if ui.button("<").clicked() {
                 tracing::event!(tracing::Level::DEBUG, "should implement button");
             }
-            ui.label(&context.selected_path)
+            ui.label(&context.volatile.selected_path)
         });
 
         // build the tree of probes (maybe cache it in the context later?)
         let probe_definitions: BTreeMap<String, Option<ProbeChannel>> = context
+            .volatile
             .signals
             .iter()
             .map(|s| {
                 let channel = context
+                    .volatile
                     .probes
                     .iter()
                     .find(|p| p.signal_name == s.name)
@@ -583,7 +583,9 @@ pub fn panel(ui: &mut egui::Ui, context: &mut crate::app::ZProberAppContext) {
             .collect();
 
         // code view
-        if let (Some(source), Some(source_view)) = (&context.source, &context.source_view) {
+        if let (Some(source), Some(source_view)) =
+            (&context.volatile.source, &context.volatile.source_view)
+        {
             // some constants to help with the scroll area show
             let font_id = egui::FontId::new(MONOSPACE_SIZE, egui::FontFamily::Monospace);
             let row_height = ui.ctx().fonts_mut(|fonts| fonts.row_height(&font_id));
@@ -621,13 +623,12 @@ pub fn panel(ui: &mut egui::Ui, context: &mut crate::app::ZProberAppContext) {
                                 source_view.signal_at_pos(i, mouse_pos - (num_lines_digits + 1))
                         {
                             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                            if response.clicked() {
-                                if let Some(probe) = probe_definitions.get(&signal) {
-                                    context.source_view_signal_popup_name = Some(signal);
-                                    context.source_view_signal_probe = probe.clone();
-                                    context.source_view_signal_popup_position =
-                                        response.hover_pos().unwrap_or_default();
-                                }
+                            if response.clicked() &&
+                                    let Some(probe) = probe_definitions.get(&signal) {
+                                context.volatile.source_view_signal_popup_name = Some(signal);
+                                context.volatile.source_view_signal_probe = probe.clone();
+                                context.volatile.source_view_signal_popup_position =
+                                    response.hover_pos().unwrap_or_default();
                             }
                         }
 
@@ -639,33 +640,33 @@ pub fn panel(ui: &mut egui::Ui, context: &mut crate::app::ZProberAppContext) {
     });
 
     // display the popup to change a probe
-    let mut current_probe_selection = context.source_view_signal_probe.clone();
-    let popup_signal_name = context.source_view_signal_popup_name.clone();
+    let mut current_probe_selection = context.volatile.source_view_signal_probe.clone();
+    let popup_signal_name = context.volatile.source_view_signal_popup_name.clone();
 
     if let Some(signal_name) = popup_signal_name {
         let mut open = true;
         egui::Popup::from_response(&uiresponse.response)
             .open_bool(&mut open)
-            .at_position(context.source_view_signal_popup_position)
+            .at_position(context.volatile.source_view_signal_popup_position)
             .show(super::probes::probe_menu_contents(
                 &mut current_probe_selection,
                 context,
             ));
 
-        if current_probe_selection != context.source_view_signal_probe {
+        if current_probe_selection != context.volatile.source_view_signal_probe {
             // selection has been changed
-            context.source_view_signal_popup_name = None;
+            context.volatile.source_view_signal_popup_name = None;
             let channel_text = match current_probe_selection {
                 None => "None".to_owned(),
                 Some(channel) => channel.to_string(),
             };
             context.execute_tcl(&format!(
                 "change_probe {{{}}} {{{}}} {{{}}}",
-                context.selected_path, signal_name, channel_text
+                context.volatile.selected_path, signal_name, channel_text
             ));
         }
         if !open {
-            context.source_view_signal_popup_name = None;
+            context.volatile.source_view_signal_popup_name = None;
         }
     }
 }

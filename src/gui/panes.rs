@@ -69,7 +69,7 @@ impl<'a> egui_tiles::Behavior<Pane> for MyBehavior<'a> {
         match pane {
             Pane::Settings => self.context.settings.ui(ui),
             Pane::Tracing => {
-                egui_tracing::Logs::new(self.context.collector.clone()).ui(ui);
+                egui_tracing::Logs::new(self.context.volatile.collector.clone()).ui(ui);
             }
             Pane::Console => {
                 if let Some(cmd) = console::console_pane(ui, &mut self.context.console) {
@@ -78,14 +78,18 @@ impl<'a> egui_tiles::Behavior<Pane> for MyBehavior<'a> {
             }
             Pane::Hierarchy => {
                 egui::ScrollArea::both().show(ui, |ui| {
-                    display_project_hierarchy(ui, &self.context.project_entries, self.context);
+                    display_project_hierarchy(
+                        ui,
+                        &self.context.volatile.project_entries,
+                        self.context,
+                    );
                 });
             }
             Pane::Signals => {
                 super::signals::panel(ui, self.context);
             }
             Pane::Source => {
-                super::source::panel(ui, &mut self.context);
+                super::source::panel(ui, self.context);
             }
             Pane::Probes => {
                 super::probes::panel(ui, self.context);
@@ -142,7 +146,7 @@ fn display_project_hierarchy(
     context: &crate::app::ZProberAppContext,
 ) {
     for entry in hierarchy {
-        let mut selected = entry.path == context.selected_path;
+        let mut selected = entry.path == context.volatile.selected_path;
         egui::CollapsingHeader::custom(
             ui,
             &entry.path,
