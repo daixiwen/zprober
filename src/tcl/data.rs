@@ -4,6 +4,7 @@ use tracing::{Level, event};
 
 use crate::tcl::interpreter::MsgFromTcl;
 
+/// data stored in the TCL interpreter
 pub struct Data {
     msg_sender: mpsc::Sender<MsgFromTcl>,
     pub egui_ctx: Option<egui::Context>,
@@ -13,7 +14,7 @@ pub struct Data {
 
     pub project_entries: Vec<crate::tcl::project::ProjectEntry>,
 
-    pub project_probes: crate::probes::entity::Entity,
+    pub save_file: super::SaveFile,
 }
 
 impl Data {
@@ -24,7 +25,7 @@ impl Data {
             vhdl_project: None,
             vhdl_hierarchy: None,
             project_entries: Vec::new(),
-            project_probes: Default::default(),
+            save_file: Default::default(),
         }
     }
 
@@ -53,7 +54,7 @@ impl Data {
 
     pub fn send_new_hierarchy(&self, hierarchy: Vec<super::project::ProjectEntry>) {
         self.send_msg(MsgFromTcl::NewProjectHierarchy(
-            self.project_probes.clone(),
+            self.save_file.project_probes.clone(),
             hierarchy,
         ));
     }
@@ -81,9 +82,13 @@ impl Data {
 
     pub fn send_update_probes(&self, instance_path: String, probes: Vec<crate::probes::Probe>) {
         self.send_msg(MsgFromTcl::UpdateProbes(
-            self.project_probes.clone(),
+            self.save_file.project_probes.clone(),
             instance_path,
             probes,
         ));
+    }
+
+    pub fn send_update_savefile_path(&self, savefile_path: Option<std::path::PathBuf>) {
+        self.send_msg(MsgFromTcl::UpdateSaveFilePath(savefile_path));
     }
 }

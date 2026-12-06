@@ -623,8 +623,9 @@ pub fn panel(ui: &mut egui::Ui, context: &mut crate::app::ZProberAppContext) {
                                 source_view.signal_at_pos(i, mouse_pos - (num_lines_digits + 1))
                         {
                             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                            if response.clicked() &&
-                                    let Some(probe) = probe_definitions.get(&signal) {
+                            if response.clicked()
+                                && let Some(probe) = probe_definitions.get(&signal)
+                            {
                                 context.volatile.source_view_signal_popup_name = Some(signal);
                                 context.volatile.source_view_signal_probe = probe.clone();
                                 context.volatile.source_view_signal_popup_position =

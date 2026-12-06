@@ -1,7 +1,7 @@
+use super::data::Data;
+use super::savefile::{FileGroupSource, RelPathBuf};
 use crate::vhdl::{Hierarchy, QualifiedName, Signal, SignalMode, hierarchy};
 
-/// load a project tcl function
-use super::data::Data;
 use molt::{ContextID, Exception, Interp, MoltResult, Value, check_args, molt_err, molt_ok};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -35,47 +35,45 @@ impl std::fmt::Display for ProjectEntry {
     }
 }
 
-/// install custom TCL commands from this file
-pub fn install_tcl(interpreter: &mut molt::Interp, data_id: molt::ContextID) {
-    interpreter.add_context_command("import_vhdl_ls", cmd_import_vhdl_ls, data_id);
-    interpreter.add_context_command("select_instance", cmd_select_instance, data_id);
-    interpreter.add_context_command("change_probe", cmd_change_probe, data_id);
-}
+/// generic import function
+pub fn import_file(tcl_data: &mut Data, file: &FileGroupSource) -> Result<String, String> {
+    match file {
+        FileGroupSource::VhdlLs(rel_path) => {
+            let filepath: PathBuf = rel_path.to_owned().into();
+            let filename = filepath.to_string_lossy();
 
-/// new project from a vhdl_ls.toml file
-fn cmd_import_vhdl_ls(interp: &mut Interp, context_id: ContextID, argv: &[Value]) -> MoltResult {
-    let tracing_span = tracing::span!(tracing::Level::DEBUG, "tcl command import_vhdl_ls");
-    let _enter = tracing_span.enter();
-
-    check_args(1, argv, 2, 2, "filename")?;
-
-    let tcl_data: &mut Data = interp.context(context_id);
-    let filepath = PathBuf::from(&argv[1].to_string());
-
-    let filename = filepath.clone().into_os_string().into_string().unwrap();
-
-    if !filepath.exists() {
-        molt_err!("file {} not found", filename)?;
-    }
-
-    tracing::event!(tracing::Level::DEBUG, filename, "opening vhdl_ls file");
-
-    match crate::vhdl::Project::from_vhdl_ls_toml(&filepath) {
-        Ok(project) => tcl_data.vhdl_project = Some(project),
-        Err(msg) => {
-            molt_err!("Error loading project {}: {}", filename, msg)?;
+            match crate::vhdl::Project::from_vhdl_ls_toml(&filepath) {
+                Ok(project) => {
+                    tcl_data.vhdl_project = Some(project);
+                    tracing::event!(tracing::Level::INFO, "imported vhdl_ls file {}", filename);
+                    Ok(filename.into())
+                }
+                Err(msg) => Err(format!("Error loading project {}: {}", filename, msg)),
+            }
         }
     }
+}
 
-    tracing::event!(tracing::Level::DEBUG, filename, "creating vhdl hierarchy");
+/// recreate VHDL hierarchy
+pub fn recreate_hierarchy(tcl_data: &mut Data, filename: &str) -> Result<(), String> {
+    let fname_in_error_message = if filename.is_empty() {
+        String::new()
+    } else {
+        format!(" for file '{}'", filename)
+    };
+    tracing::event!(tracing::Level::DEBUG, "creating vhdl hierarchy");
     match hierarchy::Hierarchy::build(tcl_data.vhdl_project.as_ref().unwrap()) {
         Ok(hierarchy) => tcl_data.vhdl_hierarchy = Some(hierarchy),
         Err(msg) => {
-            molt_err!("Error creating project hierarchy for {}: {}", filename, msg)?;
+            Err(format!(
+                "Error creating project hierarchy{}: {}",
+                fname_in_error_message, msg
+            ))?;
         }
     }
-
     let hierarchy = tcl_data.vhdl_hierarchy.as_ref().unwrap();
+
+    // look for a module instantiating a fcapzero core
     let top_levels = hierarchy.capz_instantiators(vec!["fcapz_ela_polarfire".to_owned()]);
 
     let num_top_levels = top_levels.len();
@@ -87,10 +85,10 @@ fn cmd_import_vhdl_ls(interp: &mut Interp, context_id: ContextID, argv: &[Value]
     );
 
     if num_top_levels == 0 {
-        molt_err!(
-            "No entity instantiating am fpgacapzero core has been found in project {}",
-            filename
-        )?;
+        Err(format!(
+            "No entity instantiating am fpgacapzero core has been found in project{}",
+            fname_in_error_message
+        ))?;
     }
 
     //tcl_data.project_entries =
@@ -114,12 +112,81 @@ fn cmd_import_vhdl_ls(interp: &mut Interp, context_id: ContextID, argv: &[Value]
         })
         .collect();
 
-    tcl_data.project_entries = match entries {
-        Ok(parsed_entries) => parsed_entries,
-        Err(msg) => molt_err!("error while synthesizing project: {}", msg)?,
+    match entries {
+        Ok(parsed_entries) => tcl_data.project_entries = parsed_entries,
+        Err(msg) => Err(format!(
+            "error while synthesizing project{}: {}",
+            fname_in_error_message, msg
+        ))?,
     };
 
+    tracing::event!(
+        tracing::Level::INFO,
+        "hierarchy recreated{}",
+        fname_in_error_message
+    );
     tcl_data.send_new_hierarchy(tcl_data.project_entries.clone());
+
+    Ok(())
+}
+
+/// import a file and recreate a hierarchy in one go, returning a Molt result
+pub fn import_and_recreate_hierarchy(tcl_data: &mut Data, file: &FileGroupSource) -> MoltResult {
+    let filename = import_file(tcl_data, file).map_err(|e| Exception::molt_err(Value::from(e)))?;
+
+    match recreate_hierarchy(tcl_data, &filename) {
+        Ok(_) => molt_ok!(),
+        Err(e) => molt_err!(e),
+    }
+}
+
+/// install custom TCL commands from this file
+pub fn install_tcl(interpreter: &mut molt::Interp, data_id: molt::ContextID) {
+    interpreter.add_context_command("new_project", cmd_new_project, data_id);
+    interpreter.add_context_command("import_vhdl_ls", cmd_import_vhdl_ls, data_id);
+    interpreter.add_context_command("select_instance", cmd_select_instance, data_id);
+    interpreter.add_context_command("change_probe", cmd_change_probe, data_id);
+}
+
+/// clear the project
+fn cmd_new_project(interp: &mut Interp, context_id: ContextID, argv: &[Value]) -> MoltResult {
+    check_args(1, argv, 1, 1, "")?;
+
+    tracing::event!(tracing::Level::INFO, "clear project");
+
+    let tcl_data: &mut Data = interp.context(context_id);
+
+    tcl_data.vhdl_project = None;
+    tcl_data.vhdl_hierarchy = None;
+    tcl_data.project_entries = Vec::new();
+    tcl_data.save_file = Default::default();
+
+    tcl_data.send_new_hierarchy(Vec::new());
+    tcl_data.send_selected_instance(
+        String::new(),
+        Vec::new(),
+        Vec::new(),
+        vhdl_lang::Source::inline(std::path::Path::new("empty.vhd"), ""),
+        Default::default(),
+    );
+    tcl_data.send_update_savefile_path(None);
+    molt_ok!()
+}
+
+/// import project from a vhdl_ls.toml file
+fn cmd_import_vhdl_ls(interp: &mut Interp, context_id: ContextID, argv: &[Value]) -> MoltResult {
+    let tracing_span = tracing::span!(tracing::Level::DEBUG, "tcl command import_vhdl_ls");
+    let _enter = tracing_span.enter();
+
+    check_args(1, argv, 2, 2, "filename")?;
+
+    let tcl_data: &mut Data = interp.context(context_id);
+    let filepath = PathBuf::from(&argv[1].to_string());
+
+    let source = FileGroupSource::VhdlLs(RelPathBuf::new(filepath));
+    import_and_recreate_hierarchy(tcl_data, &source)?;
+
+    tcl_data.save_file.sources.push(source);
     molt_ok!()
 }
 
@@ -270,7 +337,7 @@ fn cmd_select_instance(interp: &mut Interp, context_id: ContextID, argv: &[Value
             .filter(|sig| sig.size > 0)
             .collect();
 
-        let probes = match tcl_data.project_probes.find_path(&instance_path) {
+        let probes = match tcl_data.save_file.project_probes.find_path(&instance_path) {
             Some(entity) => entity.probes.clone(),
             None => Vec::new(),
         };
@@ -301,7 +368,10 @@ fn cmd_change_probe(interp: &mut Interp, context_id: ContextID, argv: &[Value]) 
     let instance_path = argv[1].to_string();
     let signal_name = argv[2].to_string();
 
-    let probe_entity = tcl_data.project_probes.find_path_mut(&instance_path);
+    let probe_entity = tcl_data
+        .save_file
+        .project_probes
+        .find_path_mut(&instance_path);
     match crate::probes::probe::ProbeChannel::from_str(&argv[3].to_string()) {
         Err(_) => {
             if argv[3].to_string().to_lowercase() == "none" {

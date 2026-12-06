@@ -41,8 +41,11 @@ impl Interpreter {
         // inject a replacement for puts to print into the GUI console
         interpreter.remove_command("puts");
         interpreter.add_context_command("puts", Interpreter::cmd_puts, data_id);
+
+        // add other TCL commands
         interpreter.add_context_command("reset_layout", Interpreter::cmd_reset_layout, data_id);
         super::project::install_tcl(&mut interpreter, data_id);
+        super::savefile::install_tcl(&mut interpreter, data_id);
 
         loop {
             match msg_receiver.recv() {
@@ -170,4 +173,5 @@ pub enum MsgFromTcl {
         String,                    // selected path
         Vec<crate::probes::Probe>, // probes for the selected module
     ),
+    UpdateSaveFilePath(Option<std::path::PathBuf>),
 }

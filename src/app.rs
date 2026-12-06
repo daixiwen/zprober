@@ -1,5 +1,6 @@
 use egui_tracing::tracing_subscriber::layer::SubscriberExt;
 use egui_tracing::tracing_subscriber::util::SubscriberInitExt;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use tracing::{Level, event};
 
@@ -43,6 +44,8 @@ pub struct ZProberAppContext {
     pub settings: panes::Settings,
     pub console: gui::console::ConsoleWindow,
 
+    pub file_selector_path: PathBuf,
+
     #[serde(skip)]
     pub volatile: ZProberAppContextVolatile,
 }
@@ -64,6 +67,8 @@ pub struct ZProberAppContextVolatile {
     pub source_view_signal_popup_name: Option<String>,
     pub source_view_signal_popup_position: egui::Pos2,
     pub source_view_signal_probe: Option<crate::probes::ProbeChannel>,
+
+    pub current_project_file: Option<PathBuf>,
 }
 
 impl ZProberAppContext {
@@ -74,6 +79,55 @@ impl ZProberAppContext {
 
     pub fn execute_tcl_noprint(&self, cmd: &str) {
         self.volatile.tcl.execute(cmd);
+    }
+
+    pub fn file_dialog<T: AsRef<Path>>(
+        &mut self,
+        is_save: bool,
+        title: &str,
+        default_file: Option<T>,
+        filter_name: Option<&str>,
+        filter_extensions: &[impl ToString],
+    ) -> Option<PathBuf> {
+        let default_file: Option<PathBuf> = default_file.map(|p| p.as_ref().to_owned());
+
+        let dialog = rfd::FileDialog::new();
+        let dialog = if let Some(filter) = filter_name {
+            dialog.add_filter(filter, filter_extensions)
+        } else {
+            dialog
+        };
+        let dialog = dialog.add_filter("all", &["*"]);
+        let dialog_path = if let Some(filepath) = &default_file
+            && let Some(directory) = filepath.parent()
+        {
+            directory.to_owned()
+        } else {
+            self.file_selector_path.clone()
+        };
+        let dialog = dialog.set_directory(dialog_path);
+        let dialog = if let Some(filepath) = &default_file
+            && let Some(filename) = &filepath.file_name()
+        {
+            dialog.set_file_name(filename.to_string_lossy())
+        } else {
+            dialog
+        };
+        let dialog = dialog.set_title(title);
+
+        let result = if is_save {
+            dialog.save_file()
+        } else {
+            dialog.pick_file()
+        };
+
+        if let Some(picked_path) = &result
+            && let Some(directory) = picked_path.parent()
+        {
+            self.file_selector_path = directory.to_owned();
+        }
+
+        result
     }
 }
 
@@ -89,6 +143,7 @@ impl Default for ZProberAppContext {
         ZProberAppContext {
             settings: panes::Settings::new(),
             console,
+            file_selector_path: std::env::home_dir().unwrap_or_default(),
             volatile: Default::default(),
         }
     }
@@ -185,11 +240,14 @@ impl eframe::App for ZProberApp {
                         );
                     }
                 }
+                MsgFromTcl::UpdateSaveFilePath(path_buf) => {
+                    self.context.volatile.current_project_file = path_buf
+                }
             }
         }
 
         // GUI
-        crate::gui::menu::menu_bar(ui, &self.context);
+        crate::gui::menu::menu_bar(ui, &mut self.context);
         egui::CentralPanel::default().show(ui, |ui| {
             crate::gui::panes::tree_ui(ui, &mut self.tiles_tree, &mut self.context);
         });

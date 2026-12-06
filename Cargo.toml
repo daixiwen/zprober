@@ -21,6 +21,10 @@ tracing = "0.1.44"
 vhdl_lang = "0.88.0"
 tempdir = "0.3.7"
 strum = "0.28.0"
+pathdiff = "0.2.3"
+normalize-path = "0.2.3"
+serde_json = "1.0.154"
+rfd = "0.18.0"
 
 [patch.crates-io]
 egui_tracing = { git = "https://github.com/daixiwen/egui_tracing.git", branch = "egui_0.37.0" }
